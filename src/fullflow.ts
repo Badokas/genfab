@@ -1,23 +1,13 @@
-import { spawn, spawnSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  renameSync,
-  rmSync,
-  unlinkSync,
-} from "node:fs";
+import { spawn } from "node:child_process";
+import { existsSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { runKicadCli } from "./kicad.js";
 import { nonExcludedViolations } from "./erc.js";
 import { generateBom, generatePos } from "./generators.js";
+import { exportGerberSet } from "./gerbers.js";
 
 const GERBVIEW =
   "/Applications/KiCad/KiCad.app/Contents/Applications/gerbview.app/Contents/MacOS/gerbview";
-
-const GERBER_LAYERS =
-  "F.Cu,B.Cu,In1.Cu,In2.Cu,In3.Cu,In4.Cu,In5.Cu,In6.Cu," +
-  "F.Silkscreen,B.Silkscreen,F.Mask,B.Mask,Edge.Cuts";
 
 export interface FullFlowArgs {
   cli: string;
@@ -69,17 +59,23 @@ export async function runFullFlow(a: FullFlowArgs): Promise<void> {
   cleanup(ercJson);
 
   // --- DRC ---
-  console.log("Running DRC check...");
+  // Refill zones in memory (the board file is not saved) so DRC checks the
+  // same copper that the Gerber export below plots.
+  console.log("Running DRC check (zones refilled)...");
+  const drcReport = join(a.outputDir, `${a.boardName}-drc.rpt`);
   const drcExit = await runKicadCli(a.cli, [
     "pcb", "drc", a.pcbFile,
     ...defineVars,
     "--severity-error",
     "--exit-code-violations",
+    "--refill-zones",
+    "--output", drcReport,
   ]);
   if (drcExit !== 0) {
     console.error(
       "❌ Error: DRC check failed. Please fix design rule violations before generating gerber files.",
     );
+    console.error(`DRC report written to: ${drcReport}`);
     process.exit(1);
   }
   console.log(`✅ DRC check passed. Generating gerber files for ${a.boardName}...`);
@@ -98,58 +94,17 @@ export async function runFullFlow(a: FullFlowArgs): Promise<void> {
     );
   }
 
-  // --- Gerbers + drill ---
-  mkdirSync(gerberDir, { recursive: true });
-  console.log("Cleaning gerber directory...");
-  for (const f of readdirSync(gerberDir)) {
-    rmSync(join(gerberDir, f), { recursive: true, force: true });
-  }
-
-  await runKicadCli(a.cli, [
-    "pcb", "export", "gerbers", a.pcbFile,
-    "--output", gerberDir,
-    ...defineVars,
-    "--no-netlist",
-    "--layers", GERBER_LAYERS,
-    "--exclude-refdes",
-    "--exclude-value",
-    "--subtract-soldermask",
-  ]);
-  const drillExit = await runKicadCli(a.cli, [
-    "pcb", "export", "drill", a.pcbFile,
-    "--output", gerberDir,
-  ]);
-
-  if (drillExit !== 0) {
-    console.error("Error: Failed to generate gerber files");
-    process.exit(1);
-  }
-
-  console.log(`Gerber files generated successfully in ${gerberDir}`);
-
-  // Remove .gbrjob files (not needed for manufacturing)
-  console.log("Removing .gbrjob files...");
-  for (const f of readdirSync(gerberDir)) {
-    if (f.endsWith(".gbrjob")) unlinkSync(join(gerberDir, f));
-  }
-
-  // Rename files to use only the git hash.
-  console.log("Renaming gerber files to use git hash...");
-  renameGerbers(gerberDir, a.boardName, a.gitHash);
-
-  // Create zip.
-  const zipName = `${a.gitHash}.zip`;
-  const zipFile = join(a.outputDir, zipName);
-  console.log(`Creating zip file: ${zipFile}`);
-  const zip = spawnSync("zip", ["-r", join("..", zipName), "."], {
-    cwd: gerberDir,
-    stdio: "inherit",
+  // --- Gerbers + drill, renamed to the git hash, checked and zipped ---
+  const zipFile = join(a.outputDir, `${a.gitHash}.zip`);
+  await exportGerberSet({
+    cli: a.cli,
+    pcbFile: a.pcbFile,
+    gerberDir,
+    zipFile,
+    srcBase: a.boardName,
+    destBase: a.gitHash,
+    defineVars,
   });
-  if (zip.status !== 0) {
-    console.error("Error: Failed to create zip file");
-    process.exit(1);
-  }
-  console.log(`Zip file created successfully: ${zipFile}`);
 
   // Open GerbView unless suppressed.
   if (!a.noInspection) {
@@ -163,23 +118,6 @@ export async function runFullFlow(a: FullFlowArgs): Promise<void> {
     } else {
       console.log(`GerbView not found at ${GERBVIEW} - skipping automatic opening`);
     }
-  }
-}
-
-function renameGerbers(gerberDir: string, boardName: string, gitHash: string) {
-  for (const file of readdirSync(gerberDir)) {
-    let newName: string | undefined;
-    if (file.startsWith(`${boardName}-`)) {
-      // e.g. board-name-In1_Cu.g1
-      newName = `${gitHash}.${file.slice(`${boardName}-`.length)}`;
-    } else if (file.startsWith(`${boardName}.`)) {
-      // e.g. board-name.drl
-      newName = `${gitHash}.${file.slice(`${boardName}.`.length)}`;
-    } else {
-      continue;
-    }
-    renameSync(join(gerberDir, file), join(gerberDir, newName));
-    console.log(`Renamed ${file} to ${newName}`);
   }
 }
 
