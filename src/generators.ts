@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { runKicadCli } from "./kicad.js";
+import { nudgePosCsv } from "./nudge.js";
 
 export async function generateBom(
   cli: string,
@@ -71,6 +72,26 @@ export async function generatePos(
   ]);
   if (code === 0) {
     console.log(`✅ Pick-and-place file generated: ${posFile}`);
+    // Post-process: overwrite anchor positions with place-point coordinates
+    // for any footprints that carry a (point ...) marker. Best-effort: a
+    // failure here must not fail the surrounding gerber/pos generation.
+    try {
+      const { updated, missing } = nudgePosCsv(pcbFile, posFile);
+      if (updated.length > 0) {
+        console.log(
+          `✅ Nudged ${updated.length} row(s) to place points: ${updated.join(", ")}`,
+        );
+      }
+      if (missing.length > 0) {
+        console.log(
+          `⚠️  ${missing.length} footprint(s) with a place point not found in pos CSV (likely DNP/excluded): ${missing.join(", ")}`,
+        );
+      }
+    } catch (err) {
+      console.error(
+        `⚠️  Warning: place-point nudge failed: ${(err as Error).message}`,
+      );
+    }
   } else {
     console.error("❌ Error: Pick-and-place generation failed.");
   }

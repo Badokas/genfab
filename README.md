@@ -59,22 +59,52 @@ genfab [OPTIONS] <directory_path>
 | ----------------- | ------------------------------------------------------------------ |
 | `-h`, `--help`    | Show help and exit.                                                |
 | `--no-inspection` | Skip opening GerbView after gerber generation.                     |
+| `--allow-dirty`   | Build even with uncommitted design files; hash gets `-DIRTY`.      |
 | `--bom`           | Generate `outputs/bom/<name>_bom.csv` only.                        |
 | `--netlist`       | Generate `outputs/netlist/<name>.net` only.                        |
 | `--pos`           | Generate `outputs/pos/<name>_pos.csv` only.                        |
+| `--panel`         | Panels via `<board>/scripts/gen_panel.py`, then their gerbers.      |
+| `--layout <list>` | With `--panel`: layouts to build, e.g. `1x5,2x3`.                  |
+| `--silkscreen`    | Regenerate silkscreen art via `<board>/scripts/gen_silk.py`.       |
 
-Default mode (no flag) runs ERC, DRC, generates gerbers + drill, writes the BOM
-and pick-and-place files, packages the gerbers into `outputs/<GIT_HASH>.zip`,
-and opens GerbView for inspection.
+Default mode (no flag):
+
+1. Refuses to run if the board's design files (`.kicad_pcb`, `.kicad_sch`,
+   `.kicad_pro`, lib tables, ...) have uncommitted changes (untracked files are
+   ignored), because outputs are
+   named after the last commit. `--allow-dirty` overrides this and adds
+   `-DIRTY` to the hash.
+2. Runs ERC, then DRC on refilled zones (in memory; the board is not saved).
+3. Writes the BOM and pick-and-place files.
+4. Exports gerbers (copper, mask, paste, silkscreen, Edge.Cuts) with stale
+   zone fills refilled, plus drill files.
+5. Checks that every expected layer file exists, then packages them into a
+   fresh `outputs/<GIT_HASH>.zip` (any old zip with that name is replaced).
+6. Opens GerbView for inspection.
+
+Panel mode (`--panel`): the same uncommitted-changes check and git hash/tag as
+the default mode. genfab only runs the board's own `<board>/scripts/gen_panel.py`
+(given `--layout`, `--drc`, `--git-hash`, `--git-tag`; it builds the panels in
+`<board>/outputs/panel/` and checks them). Then, per panel, DRC with zones refilled
+and the same gerber set as a board, zipped as
+`outputs/panel/<GIT_HASH>_panel_<layout>.zip`. Without `--layout` the script's own
+list is used (`gen_panel.py --print-layouts`). No ERC, BOM or pick-and-place; GerbView
+is not opened.
+
+Silkscreen mode (`--silkscreen`): runs the board's own `<board>/scripts/gen_silk.py`
+on `<name>.kicad_pcb`, which edits the board in place. It refuses while KiCad has the
+board open (lock file present). Review and commit the result before building outputs.
 
 ### Examples
 
 ```sh
-genfab monai_ui                     # Full gerber generation flow
-genfab --no-inspection monai_module # Gerbers without opening GerbView
-genfab --bom monai_ui               # BOM CSV only
-genfab --netlist monai_ui           # Netlist only
-genfab --pos monai_ui               # Pick-and-place CSV only
+genfab monai_ui                 # Full gerber generation flow
+genfab monai_ui --no-inspection # Gerbers without opening GerbView
+genfab monai_ui --bom           # BOM CSV only
+genfab monai_ui --netlist       # Netlist only
+genfab monai_ui --pos           # Pick-and-place CSV only
+genfab --panel mod_banga_r2x16  # Panels + their gerbers
+genfab --silkscreen mod_banga_r2x16  # Regenerate silkscreen art
 ```
 
 ## Publishing to npm

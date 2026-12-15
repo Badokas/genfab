@@ -1,10 +1,10 @@
 {
   "name": "genfab",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "Generate manufacturing outputs (gerbers, drill, BOM, netlist, pick-and-place) for a KiCad project.",
   "type": "module",
   "bin": {
-    "genfab": "./dist/bin/genfab.js"
+    "genfab": "dist/bin/genfab.js"
   },
   "engines": {
     "node": ">=18"
