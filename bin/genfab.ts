@@ -14,6 +14,7 @@ import {
 import { runFullFlow } from "../src/fullflow.js";
 import { runPanelFlow } from "../src/panel.js";
 import { runSilkscreen } from "../src/silkscreen.js";
+import { runChecklist } from "../src/checklist.js";
 
 async function main(): Promise<void> {
   const opts = parseArgs(process.argv.slice(2));
@@ -50,6 +51,10 @@ async function main(): Promise<void> {
   }
   if (opts.silkscreen) {
     process.exit(runSilkscreen(opts.boardDir, boardName, pcbFile));
+  }
+  if (opts.checklist) {
+    // The hash and tag only resolve ${GIT_HASH}/${GIT_TAG}; a dirty tree is fine here.
+    process.exit(runChecklist(pcbFile, gitHash(opts.boardDir) || "NO_HASH", gitTag(opts.boardDir)));
   }
 
   // --- Default full flow ---
