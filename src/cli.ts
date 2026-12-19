@@ -6,6 +6,7 @@ export interface Options {
   genPos: boolean;
   panel: boolean;
   silkscreen: boolean;
+  checklist: boolean;
   /** --layout for --panel; empty = the panel script's defaults. */
   layouts: string[];
   boardDir: string;
@@ -14,12 +15,12 @@ export interface Options {
 const PROG = "genfab";
 
 export function showHelp(): never {
-  console.log(`Usage: ${PROG} [OPTIONS] <directory_path>
+  console.log(`Usage: ${PROG} <directory_path> [OPTIONS]
 
 Generate manufacturing outputs for a KiCad project.
 
 Arguments:
-  <directory_path>       Path to the KiCad project directory (e.g. monai_ui).
+  <directory_path>       Path to the KiCad project directory (e.g. pcb_ui).
                          The directory must contain <name>.kicad_pcb and
                          <name>.kicad_sch files matching the directory name.
 
@@ -50,6 +51,13 @@ Options:
                          board's own <directory_path>/scripts/gen_silk.py.
                          Edits <name>.kicad_pcb in place; refuses while the
                          board is open in KiCad. Commit the result.
+  --checklist            Run pre-order checks on the board and exit:
+                         paste on DNP parts, placed parts without paste,
+                         small stencil apertures, open vias in pads,
+                         fiducials, unresolved text variables, footprints
+                         that differ from the library. Warnings only.
+                         Needs KiCad's Python (set GENFAB_KICAD_PYTHON if
+                         it is not found).
 
 Modes:
   Default (no --bom)     Refuses to run if the board's design files have
@@ -80,19 +88,21 @@ Modes:
   respectively and are NOT included in the gerber zip.
 
 Examples:
-  ${PROG} monai_ui                     # Full gerber generation flow
-  ${PROG} --no-inspection monai_module # Gerbers without opening GerbView
-  ${PROG} --bom monai_ui               # Generate BOM CSV only
-  ${PROG} --netlist monai_ui           # Generate netlist only
-  ${PROG} --pos monai_ui               # Generate pick-and-place CSV only
-  ${PROG} --panel mod_banga_r2x16      # Panels (script defaults) + their gerbers
-  ${PROG} --panel mod_banga_r2x16 --layout 1x5,2x3
-  ${PROG} --silkscreen mod_banga_r2x16 # Regenerate silkscreen art
+  ${PROG} pcb_ui                     # Full gerber generation flow
+  ${PROG} pcb_ui --no-inspection     # Gerbers without opening GerbView
+  ${PROG} pcb_ui --bom               # Generate BOM CSV only
+  ${PROG} pcb_ui --netlist           # Generate netlist only
+  ${PROG} pcb_ui --pos               # Generate pick-and-place CSV only
+  ${PROG} pcb_ui --panel             # Panels (script defaults) + their gerbers
+  ${PROG} pcb_ui --panel --layout 1x5,2x3
+  ${PROG} pcb_ui --silkscreen        # Regenerate silkscreen art
+  ${PROG} pcb_ui --checklist         # Pre-order checks (warnings only)
 
 Requires:
   kicad-cli   Found via PATH or /Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli
   git         Used to embed the latest commit hash in outputs
-  zip         Used to package gerber files`);
+  zip         Used to package gerber files
+  python      KiCad's bundled Python, only for --checklist`);
   process.exit(0);
 }
 
@@ -105,6 +115,7 @@ export function parseArgs(argv: string[]): Options {
     genPos: false,
     panel: false,
     silkscreen: false,
+    checklist: false,
     layouts: [],
     boardDir: "",
   };
@@ -137,6 +148,9 @@ export function parseArgs(argv: string[]): Options {
         break;
       case "--silkscreen":
         opts.silkscreen = true;
+        break;
+      case "--checklist":
+        opts.checklist = true;
         break;
       case "--layout": {
         const v = argv[++i];
